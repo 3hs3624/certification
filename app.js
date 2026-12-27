@@ -5,7 +5,7 @@ const now = () => new Date().toISOString();
 const dstr = s => s ? s.slice(0, 16).replace('T', ' ') : '';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const clone = o => JSON.parse(JSON.stringify(o));
-let ST = null, DL = null, saveT = null;
+let ST = null, DL = null, saveT = null, saveErr = false, loadErr = false;
 
 /* ----- 상태 ----- */
 function fresh() {
@@ -14,8 +14,28 @@ function fresh() {
   return { ws: { name: '내 워크스페이스', members: [{ name: '컨설턴트(나)', role: '소유자', access: '전체 프로젝트' }], auditors: [], logs: [{ t: now(), who: '시스템', msg: '워크스페이스를 만들고 예시 프로젝트를 추가했습니다.' }] }, projects: [p], cur: { view: 'home' } };
 }
 function newProject(name, org, fw) { return { id: uid(), name, org, fw, created: now(), fmt: { header: '대외비', footer: '', color: '#6b2d5c', font: '맑은 고딕', prefix: FW[fw].tm.sys }, data: {}, appr: {} }; }
-function load() { try { const s = localStorage.getItem(KEY); if (s) { const o = JSON.parse(s); if (o && o.projects && o.ws) return o; } } catch (e) { } return fresh(); }
-function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } }, 300); }
+function load() { try { const s = localStorage.getItem(KEY); if (s) { const o = JSON.parse(s); if (o && o.projects && o.ws) return o; loadErr = keepBroken(s); } } catch (e) { try { loadErr = keepBroken(localStorage.getItem(KEY)); } catch (x) { } } return fresh(); }
+// 읽지 못한 원본은 새 데이터로 덮어쓰기 전에 따로 남긴다
+function keepBroken(s) { if (!s) return false; try { localStorage.setItem(KEY + '.broken', s); } catch (e) { } return true; }
+function save() { clearTimeout(saveT); saveT = setTimeout(flush, 300); }
+// 대기 중인 변경을 바로 기록한다. 실패하면 성공할 때까지 경고 띠를 띄운다
+function flush() {
+  clearTimeout(saveT); saveT = null;
+  try { localStorage.setItem(KEY, JSON.stringify(ST)); saveErr = false; } catch (e) { saveErr = true; }
+  showSave(); return !saveErr;
+}
+function flushPending() { if (saveT !== null || saveErr) flush(); }
+const SAVE_MSG = { ok: '입력 내용은 자동 저장됩니다', bad: '저장되지 않았습니다' };
+function showSave() {
+  const bar = document.getElementById('savebar'), s = document.getElementById('save-st');
+  if (s) { s.textContent = saveErr ? SAVE_MSG.bad : SAVE_MSG.ok; s.classList.toggle('bad-t', saveErr); }
+  if (!saveErr) { bar.hidden = true; return; }
+  if (!bar.hidden) return;
+  bar.replaceChildren(el('span', { class: 'grow' }, '변경 내용을 이 브라우저에 저장하지 못했습니다. 저장 공간이 부족하거나 저장이 차단된 상태입니다. 창을 닫기 전에 파일로 내보내세요.'),
+    el('button', { class: 'btn sm', onclick: exportAll }, '파일로 내보내기(.json)'), el('button', { class: 'btn sm', onclick: () => { if (flush()) toast('저장했습니다.'); else toast('아직 저장할 수 없습니다.'); } }, '다시 저장'));
+  bar.hidden = false;
+}
+const exportAll = () => saveFile('workspace ' + now().slice(0, 10) + '.json', JSON.stringify(ST, null, 1));
 const me = () => (ST.ws.members[0] && ST.ws.members[0].name) || '사용자';
 function log(msg) { ST.ws.logs.unshift({ t: now(), who: me(), msg }); if (ST.ws.logs.length > 300) ST.ws.logs.length = 300; save(); }
 const proj = () => ST.projects.find(p => p.id === ST.cur.pid);
@@ -149,7 +169,7 @@ async function saveFile(name, data) {
   try { const blob = data instanceof Blob ? data : new Blob([data]); const u = URL.createObjectURL(blob); const a = el('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); toast('내려받기를 시작했습니다: ' + name); } catch (e) { toast('파일을 저장하지 못했습니다.'); }
 }
 async function downloadDoc(p, ref) {
-  if (typeof docx === 'undefined') { toast('문서 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); return; }
+  if (typeof docx === 'undefined') { toast('문서 생성 라이브러리를 불러오지 못했습니다. 도구 파일이 손상되었을 수 있으니 다시 받아 여세요.'); return; }
   try { const blob = await docx.Packer.toBlob(buildDoc(docx, p, ref)); await saveFile(ref.no + ' ' + ref.doc.n + (ref.final ? '' : ' 초안') + '.docx', blob); log(ref.doc.n + ' 문서를 내려받았습니다.'); } catch (e) { toast('문서를 만들지 못했습니다: ' + (e && e.message || e)); }
 }
 
@@ -248,7 +268,7 @@ async function buildXlsx(E, p, ref) {
   return wb.xlsx.writeBuffer();
 }
 async function downloadXlsx(p, ref) {
-  if (typeof ExcelJS === 'undefined') { toast('표 파일 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); return; }
+  if (typeof ExcelJS === 'undefined') { toast('표 파일 생성 라이브러리를 불러오지 못했습니다. 도구 파일이 손상되었을 수 있으니 다시 받아 여세요.'); return; }
   try { const buf = await buildXlsx(ExcelJS, p, ref); await saveFile(ref.no + ' ' + ref.doc.n + (ref.final ? '' : ' 초안') + '.xlsx', new Blob([buf])); log(ref.doc.n + ' 등록부(.xlsx)를 내려받았습니다.'); } catch (e) { toast('표 파일을 만들지 못했습니다: ' + (e && e.message || e)); }
 }
 function vDocEdit(p, st, step, ro) {
@@ -331,7 +351,7 @@ function vWs() {
   else if (tab === 'logs') body = el('section', { class: 'card' }, el('h3', {}, '로그'), el('div', { class: 'tw' }, el('table', { class: 'grid plain' }, el('thead', {}, el('tr', {}, ['일시', '작성자', '내용'].map(h => el('th', {}, h)))), el('tbody', {}, w.logs.map(l => el('tr', {}, el('td', { class: 'nw' }, dstr(l.t)), el('td', { class: 'nw' }, l.who), el('td', {}, l.msg)))))));
   else body = el('section', { class: 'card' }, el('h3', {}, '설정'), el('div', { class: 'form' }, el('label', { for: 'ws-name' }, '워크스페이스 이름'), el('input', { id: 'ws-name', value: w.name, oninput: e => { w.name = e.target.value; save(); } })),
     el('h3', {}, '데이터'), el('p', { class: 'muted' }, '모든 데이터는 이 브라우저에만 저장됩니다. 다른 PC로 옮기거나 보관하려면 파일로 내보내세요.'),
-    el('div', { class: 'row' }, el('button', { class: 'btn', onclick: () => saveFile('workspace ' + now().slice(0, 10) + '.json', JSON.stringify(ST, null, 1)) }, '전체 내보내기(.json)'), el('label', { class: 'btn', for: 'imp' }, '가져오기'), el('input', { id: 'imp', type: 'file', accept: '.json,application/json', class: 'hide', onchange: async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.projects || !o.ws) throw 0; ST = o; ST.cur = { view: 'home' }; log('데이터 파일을 가져왔습니다.'); render(); toast('가져왔습니다.'); } catch (x) { toast('이 도구에서 내보낸 파일이 아닙니다.'); } } }),
+    el('div', { class: 'row' }, el('button', { class: 'btn', onclick: exportAll }, '전체 내보내기(.json)'), el('label', { class: 'btn', for: 'imp' }, '가져오기'), el('input', { id: 'imp', type: 'file', accept: '.json,application/json', class: 'hide', onchange: async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.projects || !o.ws) throw 0; ST = o; ST.cur = { view: 'home' }; log('데이터 파일을 가져왔습니다.'); render(); toast('가져왔습니다.'); } catch (x) { toast('이 도구에서 내보낸 파일이 아닙니다.'); } } }),
       el('button', { class: 'btn ghost', onclick: () => modal('초기화', el('p', {}, '모든 프로젝트와 로그를 지우고 예시 프로젝트 상태로 되돌립니다. 되돌릴 수 없습니다.'), [{ label: '초기화', fn: () => { ST = fresh(); save(); render(); } }]) }, '초기화')));
   return el('div', { class: 'page' }, el('div', { class: 'row' }, el('button', { class: 'btn ghost', onclick: () => go({ view: 'home' }) }, '← 홈'), el('h1', { class: 'h-inline' }, w.name)), el('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, n]) => el('button', { class: 'tab' + (k === tab ? ' on' : ''), role: 'tab', 'aria-selected': k === tab, onclick: () => go({ tab: k }) }, n))), body);
 }
@@ -375,7 +395,7 @@ function vStage(p, i) {
   else body = vReview(p, st, i);
   return el('div', { class: 'page' }, el('header', { class: 'shead' }, el('div', {}, el('p', { class: 'eyebrow' }, (i + 1) + '단계 · 조항 ' + st.cl), el('h1', {}, st.n)), a && !a.open ? pill('승인 v' + a.rev + '.0 · ' + dstr(a.at), 'ok') : a ? pill('개정 중 (현재 v' + a.rev + '.0)', 'warn') : pill('작성 중', 'acc')), bar,
     ro ? el('p', { class: 'note ok' }, '승인된 스테이지입니다. 내용은 잠겨 있습니다. 변경하려면 검토·승인 단계에서 다시 열기(개정)를 누르세요.') : null, body,
-    el('div', { class: 'foot' }, el('button', { class: 'btn ghost', disabled: si === 0, onclick: () => go({ step: si - 1 }) }, '← 이전'), el('span', { class: 'muted' }, '입력 내용은 자동 저장됩니다'), si < st.steps.length - 1 ? el('button', { class: 'btn pri', onclick: () => go({ step: si + 1 }) }, '다음 →') : el('span', {})));
+    el('div', { class: 'foot' }, el('button', { class: 'btn ghost', disabled: si === 0, onclick: () => go({ step: si - 1 }) }, '← 이전'), el('span', { id: 'save-st', class: 'muted' + (saveErr ? ' bad-t' : '') }, saveErr ? SAVE_MSG.bad : SAVE_MSG.ok), si < st.steps.length - 1 ? el('button', { class: 'btn pri', onclick: () => go({ step: si + 1 }) }, '다음 →') : el('span', {})));
 }
 function vReview(p, st, i) {
   const fw = fwOf(p), iss = issues(p, st), errs = iss.filter(x => x.lv === 'err'), a = p.appr[st.id], ro = locked(p, st.id), docs = allDocs(p).filter(d => d.st === st);
@@ -397,6 +417,12 @@ function vReview(p, st, i) {
 
 /* ----- 시작 ----- */
 function render() { const v = ST.cur.view; document.getElementById('app').replaceChildren(v === 'proj' ? vProj() : v === 'ws' ? vWs() : vHome()); }
-function init() { ST = load(); try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { DL = d; }, () => { }); } catch (e) { } render(); }
+function init() { ST = load(); try { if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { DL = d; }, () => { }); } catch (e) { } render();
+  // 입력 직후 창을 닫거나 새로고침해도 마지막 입력을 남긴다
+  window.addEventListener('pagehide', flushPending);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPending(); });
+  window.addEventListener('beforeunload', e => { flushPending(); if (saveErr) { e.preventDefault(); e.returnValue = ''; } });
+  if (loadErr) modal('저장된 데이터를 읽지 못했습니다', el('p', {}, '예시 프로젝트로 시작합니다. 읽지 못한 원본은 브라우저 저장소의 ' + KEY + '.broken 항목에 남겨 두었습니다. 내보낸 .json 파일이 있으면 워크스페이스 관리 › 설정에서 가져오세요.'), []);
+}
 if (typeof document !== 'undefined') init();
 if (typeof module !== 'undefined') module.exports = { buildDoc, allDocs, issues, newProject, stepVal, SEEDS, readiness, setState: s => { ST = s; } };

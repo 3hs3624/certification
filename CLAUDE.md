@@ -13,8 +13,8 @@
 |---|---|
 | `fw.js` | 표준 정의 메타데이터(Framework → Stage → Step → Field/Col, docs). 표준 추가·변경은 대부분 여기서 끝난다 |
 | `app.js` | 엔진과 화면. 상태(localStorage `msdoc.v1`), SEEDS, CALC, CHECKS, issues, 문서 생성(buildDoc, buildXlsx, polTemplate, procTemplate, TPL), 화면 함수(vHome, vWs, vProj, vDash, vStage, vReview, vDocEdit) |
-| `shell.html` | CSS와 CDN 스크립트(docx@8.5.0, exceljs@4.4.0). `/*__JS__*/` 자리에 JS가 들어간다 |
-| `build.py` | fw.js + app.js → `dist/index.html` 단일 파일 |
+| `shell.html` | CSS와 HTML 틀. `<!--__LIBS__-->`에 라이브러리, `/*__JS__*/`에 JS가 들어간다. 외부 자원(CDN, 웹폰트)을 참조하지 않는다 |
+| `build.py` | fw.js + app.js + node_modules의 docx@8.5.0·exceljs@4.4.0 → `dist/index.html` 단일 파일(오프라인 동작). 버전이 다르거나 외부 참조가 남으면 실패 |
 | `gen.js` | fw.js에서 설계 문서 HTML 생성 → `docs/common.html`, `iso27001.html`, `iso20000.html`, `iso9001.html` |
 | `test.js` | node vm. 세 표준 전 스테이지를 채워 승인하고 모든 docx·xlsx 생성 |
 | `ui.test.js` | jsdom. 전 화면 렌더, 승인·잠금·개정 흐름, 문서 편집기 |
@@ -22,11 +22,11 @@
 
 ## 명령
 ```bash
-npm install            # docx, exceljs, jsdom (테스트용)
+npm ci                 # docx, exceljs(빌드에 내장), jsdom(테스트용)
 python3 build.py       # dist/index.html 생성
 node test.js           # 기대: 27001 51종 / 20000 59종 / 9001 47종, docx 157, xlsx 80, readiness auto 100
-node ui.test.js        # 기대: screens rendered 208 errors 0
-node gen.js            # 설계 문서 재생성
+node ui.test.js        # 기대: save checks ok, screens rendered 208 errors 0
+node gen.js            # 설계 문서 재생성(docs/, 저장소에 올리지 않고 드라이브에 보관)
 ```
 변경 후에는 항상 `build.py → test.js → ui.test.js` 순서로 돌린다.
 
@@ -36,4 +36,5 @@ node gen.js            # 설계 문서 재생성
 - 승인하면 스테이지가 잠기고(snap 사본, rev, hist), 다시 열면 뒤 스테이지가 stale 표시된다.
 - `issues()`가 err를 하나라도 내면 승인 불가. docedit 단계는 본문이 비어 있으면 err.
 - 준비도는 자동 점검(%)과 자가 평가(0~10)를 따로 표시한다.
+- 저장: `save()`는 0.3초 뒤 `flush()`를 부른다. 저장 실패는 `saveErr`와 상단 `#savebar`로 알리며 조용히 무시하지 않는다.
 - `</script` 문자열이 JS에 들어가면 build.py가 실패한다(단일 HTML 내장 때문).

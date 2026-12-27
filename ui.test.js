@@ -1,5 +1,5 @@
 const {JSDOM,VirtualConsole}=require('jsdom');const fs=require('fs');
-const html=fs.readFileSync('dist/index.html','utf8').replace(/<script src=[^>]+><\/script>/,'').replace(/<link[^>]+>/g,'');
+const html=fs.readFileSync('dist/index.html','utf8');
 const vc=new VirtualConsole();const errs=[];vc.on('jsdomError',e=>errs.push(String(e.detail||e.message||e)));vc.on('error',e=>errs.push(String(e)));
 const dom=new JSDOM(html,{runScripts:'dangerously',virtualConsole:vc,url:'https://example.test/',pretendToBeVisual:true});
 const w=dom.window;w.scrollTo=()=>{};const E=s=>w.eval(s);
@@ -32,5 +32,21 @@ const mkb=[...d.querySelectorAll('button')].find(b=>b.textContent.includes('빈 
 const ta=d.getElementById('body-ta');console.log('doc editor: body chars',ta.value.length,'| docs listed',d.querySelectorAll('.de-list button').length,'| xlsx buttons on dashboard',(E(`go({stage:'dash'})`),[...d.querySelectorAll('button')].filter(b=>b.textContent==='.xlsx').length));
 for(const v of ["{view:'home'}","{view:'ws',tab:'members'}","{view:'ws',tab:'auditors'}","{view:'ws',tab:'logs'}","{view:'ws',tab:'settings'}"]){E(`go(${v})`);screens++;}
 E(`newProjDlg()`);E(`fmtDlg(ST.projects[0])`);
+// 라이브러리 내장, 저장 실패 경고, 창 닫기 직전 저장
+if(E('typeof docx')!=='object'||E('typeof ExcelJS')!=='object')throw new Error('libs not embedded');
+if(/<(script|link)[^>]+(src|href)=["']?https?:/.test(html))throw new Error('external resource');
+const stored=()=>JSON.parse(w.localStorage.getItem('msdoc.v1')).projects[0].data.gov.struct.chair,bar=d.getElementById('savebar');
+E(`(()=>{const p=ST.projects[0];p.appr={};ST.cur={view:'proj',pid:p.id,stage:0,step:3};render();})()`);
+set('f-chair','닫기 직전 입력');w.dispatchEvent(new w.Event('pagehide'));
+if(stored()!=='닫기 직전 입력')throw new Error('pagehide did not flush: '+stored());
+const orig=w.Storage.prototype.setItem;w.Storage.prototype.setItem=()=>{throw new Error('quota');};
+set('f-chair','용량 초과 입력');E('flush()');
+if(bar.hidden||!txt().includes('저장되지 않았습니다'))throw new Error('no save-failure warning');
+const bu=new w.Event('beforeunload',{cancelable:true});w.dispatchEvent(bu);if(!bu.defaultPrevented)throw new Error('no unload guard');
+w.Storage.prototype.setItem=orig;[...bar.querySelectorAll('button')].find(b=>b.textContent==='다시 저장').click();
+if(!bar.hidden||stored()!=='용량 초과 입력')throw new Error('retry failed');
+w.localStorage.setItem('msdoc.v1','{broken');E('ST=load()');
+if(!E('loadErr')||w.localStorage.getItem('msdoc.v1.broken')!=='{broken')throw new Error('broken data not kept');
+console.log('save checks ok');
 console.log('screens rendered',screens,'errors',errs.length);errs.slice(0,5).forEach(e=>console.log('ERR',e.slice(0,300)));
 process.exit(errs.length?1:0);
