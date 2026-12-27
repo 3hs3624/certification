@@ -28,5 +28,5 @@ for mark, body in (('<!--__LIBS__-->', '\n'.join(lib(*x) for x in LIBS)), ('/*__
     html = html.replace(mark, body)
 assert not re.search(r'<(script|link)[^>]+(src|href)=["\']?https?:', html), '외부 자원 참조가 남아 있습니다'
 os.makedirs('dist', exist_ok=True)
-open('dist/index.html', 'w', encoding='utf-8').write(html)
+open('dist/index.html', 'w', encoding='utf-8', newline='\n').write(html)
 print('built', len(html))

@@ -18,6 +18,7 @@
 | `gen.js` | fw.js에서 설계 문서 HTML 생성 → `docs/common.html`, `iso27001.html`, `iso20000.html`, `iso9001.html` |
 | `test.js` | node vm. 세 표준 전 스테이지를 채워 승인하고 모든 docx·xlsx 생성 |
 | `ui.test.js` | jsdom. 전 화면 렌더, 승인·잠금·개정 흐름, 문서 편집기 |
+| `Dockerfile`, `compose.yaml`, `docker/nginx.conf` | `dist/index.html`을 비관리자 nginx로 제공. 버전을 올리면 compose.yaml의 이미지 태그도 함께 올린다 |
 | `archive/patch*.py` | 과거 일회성 편집 스크립트. 참고용, 다시 실행하지 말 것 |
 
 ## 명령
